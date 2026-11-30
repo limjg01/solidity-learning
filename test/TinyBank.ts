@@ -51,8 +51,8 @@ describe("TinyBank", () => {
         });
     });
 
-    describe("Withdraw", () => {
-        it("should withdraw staked tokens", async () => {
+    describe("Withdrawn", () => {
+        it("should Withdrawn staked tokens", async () => {
             const signer0 = signers[0];
             const stakingAmount = hre.ethers.parseUnits("50", DECIMALS);
 
@@ -63,8 +63,8 @@ describe("TinyBank", () => {
 
             await tinyBankC.stake(stakingAmount);
 
-            await expect(tinyBankC.withdraw(stakingAmount))
-                .to.emit(tinyBankC, "Withdraw")
+            await expect(tinyBankC.Withdrawn(stakingAmount))
+                .to.emit(tinyBankC, "Withdrawn")
                 .withArgs(stakingAmount, signer0.address);
 
             expect(await tinyBankC.staked(signer0.address))
@@ -94,7 +94,7 @@ describe("TinyBank", () => {
                 );
             }
 
-            await tinyBankC.withdraw(stakingAmount);
+            await tinyBankC.Withdrawn(stakingAmount);
 
             expect(await myTokenC.balanceOf(signer0.address))
                 .equal(
