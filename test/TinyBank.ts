@@ -1,77 +1,119 @@
-# @version ^0.3.0
-# @license MIT
+import hre from "hardhat";
+import { MyToken, TinyBank } from "../typechain-types";
+import { HardhatEthersSigner } from "@nomicfoundation/hardhat-ethers/signers";
+import { expect } from "chai";
+import { DECIMALS, MINTING_AMOUNT } from "./constant";
 
-INIT_REWARD: constant(uint256) = 1 * 10 ** 18
+describe("TinyBank", () => {
+    let signers: HardhatEthersSigner[];
+    let myTokenC: MyToken;
+    let tinyBankC: TinyBank;
 
-interface IMyToken:
-    def transfer(_amount: uint256, _to: address): nonpayable
-    def transferFrom(_owner: address, _to: address, _amount: uint256): nonpayable
-    def mint(_amount: uint256, _to: address): nonpayable
+    beforeEach(async () => {
+        signers = await hre.ethers.getSigners();
 
-event Staked:
-    _owner: indexed(address)
-    _amount: uint256
+        myTokenC = await hre.ethers.deployContract("MyToken", [
+            "MyToken",
+            "MT",
+            DECIMALS,
+            MINTING_AMOUNT,
+        ]);
 
-event Withdraw:
-    _amount: uint256
-    _to: indexed(address)
+        tinyBankC = await hre.ethers.deployContract("TinyBank", [
+            await myTokenC.getAddress(),
+        ]);
 
-staked: public(HashMap[address, uint256])
-totalStaked: public(uint256)
-stakingToken: IMyToken
-rewardPerBlock: uint256
-lastClaimedBlock: HashMap[address, uint256]
+        await myTokenC.setManager(await tinyBankC.getAddress());
+    });
 
-owner: address
-manager: address
+    describe("Staking", () => {
+        it("should stake 50 MT", async () => {
+            const signer0 = signers[0];
+            const stakingAmount = hre.ethers.parseUnits("50", DECIMALS);
 
-@external
-def __init__(_stakingToken: IMyToken):
-    self.stakingToken = _stakingToken
-    self.rewardPerBlock = INIT_REWARD
-    self.owner = msg.sender
-    self.manager = msg.sender
+            await myTokenC.approve(
+                await tinyBankC.getAddress(),
+                stakingAmount,
+            );
 
-@internal
-def onlyOwner(_owner: address):
-    assert _owner == self.owner, "You are not authorized"
+            await expect(tinyBankC.stake(stakingAmount))
+                .to.emit(tinyBankC, "Staked")
+                .withArgs(signer0.address, stakingAmount);
 
-@internal
-def onlyManager(_manager: address):
-    assert _manager == self.manager, "You are not authorized to manage this contract"
+            expect(await tinyBankC.staked(signer0.address))
+                .equal(stakingAmount);
 
-@external
-def setRewardPerBlock(_amount: uint256):
-    self.onlyManager(msg.sender)
-    self.rewardPerBlock = _amount
+            expect(await tinyBankC.totalStaked())
+                .equal(stakingAmount);
 
-@internal
-def updateReward(_to: address):
-    if self.staked[_to] > 0:
-        blocks: uint256 = block.number - self.lastClaimedBlock[_to]
-        reward: uint256 = self.rewardPerBlock * blocks * self.staked[_to] / self.totalStaked
-        self.stakingToken.mint(reward, _to)
+            expect(await myTokenC.balanceOf(await tinyBankC.getAddress()))
+                .equal(stakingAmount);
+        });
+    });
 
-    self.lastClaimedBlock[_to] = block.number
+    describe("Withdraw", () => {
+        it("should withdraw staked tokens", async () => {
+            const signer0 = signers[0];
+            const stakingAmount = hre.ethers.parseUnits("50", DECIMALS);
 
-@external
-def stake(_amount: uint256):
-    assert _amount > 0, "cannot stake 0 amount"
+            await myTokenC.approve(
+                await tinyBankC.getAddress(),
+                stakingAmount,
+            );
 
-    self.updateReward(msg.sender)
-    self.stakingToken.transferFrom(msg.sender, self, _amount)
-    self.staked[msg.sender] += _amount
-    self.totalStaked += _amount
+            await tinyBankC.stake(stakingAmount);
 
-    log Staked(msg.sender, _amount)
+            await expect(tinyBankC.withdraw(stakingAmount))
+                .to.emit(tinyBankC, "Withdraw")
+                .withArgs(stakingAmount, signer0.address);
 
-@external
-def withdraw(_amount: uint256):
-    assert self.staked[msg.sender] >= _amount, "insufficient staked token"
+            expect(await tinyBankC.staked(signer0.address))
+                .equal(0n);
+        });
+    });
 
-    self.updateReward(msg.sender)
-    self.stakingToken.transfer(_amount, msg.sender)
-    self.staked[msg.sender] -= _amount
-    self.totalStaked -= _amount
+    describe("Reward", () => {
+        it("should receive reward", async () => {
+            const signer0 = signers[0];
+            const stakingAmount = hre.ethers.parseUnits("50", DECIMALS);
 
-    log Withdraw(_amount, msg.sender)
+            await myTokenC.approve(
+                await tinyBankC.getAddress(),
+                stakingAmount,
+            );
+
+            await tinyBankC.stake(stakingAmount);
+
+            const BLOCKS = 5n;
+            const transferAmount = hre.ethers.parseUnits("1", DECIMALS);
+
+            for (let i = 0n; i < BLOCKS; i++) {
+                await myTokenC.transfer(
+                    transferAmount,
+                    signer0.address,
+                );
+            }
+
+            await tinyBankC.withdraw(stakingAmount);
+
+            expect(await myTokenC.balanceOf(signer0.address))
+                .equal(
+                    hre.ethers.parseUnits(
+                        (BLOCKS + MINTING_AMOUNT + 1n).toString(),
+                        DECIMALS,
+                    ),
+                );
+        });
+
+        it("should revert when changing rewardperblock by hacker", async () => {
+            const hacker = signers[2];
+            const rewardToChange = hre.ethers.parseUnits("10000", DECIMALS);
+
+            await expect(
+                tinyBankC.connect(hacker).setRewardPerBlock(rewardToChange),
+            ).to.be.revertedWith(
+                "You are not authorized to manage this contract",
+            );
+        });
+    });
+});
