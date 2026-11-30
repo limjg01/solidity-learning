@@ -1,133 +1,77 @@
-import hre from "hardhat";
-import { expect } from "chai";
-import { DECIMALS, MINTING_AMOUNT } from "./constant";
-import { MyToken, TinyBank } from "../typechain-types";
-import { HardhatEthersSigner } from "@nomicfoundation/hardhat-ethers/signers";
+# @version ^0.3.0
+# @license MIT
 
-describe("TinyBank", () => {
-    let signers: HardhatEthersSigner[];
-    let myTokenC: MyToken;
-    let tinyBankC: TinyBank;
+INIT_REWARD: constant(uint256) = 1 * 10 ** 18
 
-    beforeEach(async () => {
-        signers = await hre.ethers.getSigners();
-        myTokenC = await hre.ethers.deployContract("MyToken", [
-            "MyToken",
-            "MT",
-            DECIMALS,
-            MINTING_AMOUNT,
-        ]);
-        tinyBankC = await hre.ethers.deployContract("TinyBank", [
-            await myTokenC.getAddress(),
-        ]);
-        await myTokenC.setManager(await tinyBankC.getAddress());
-    });
+interface IMyToken:
+    def transfer(_amount: uint256, _to: address): nonpayable
+    def transferFrom(_owner: address, _to: address, _amount: uint256): nonpayable
+    def mint(_amount: uint256, _to: address): nonpayable
 
-    describe("Initialized state check", () => {
-        it("should return totalStaked 0", async () => {
-            expect(await tinyBankC.totalStaked()).equal(0);
-        });
-        it("should return staked 0 amount of signer0", async () => {
-            const signer0 = signers[0];
-            expect(await tinyBankC.staked(signer0.address)).equal(0);
-        });
-    });
+event Staked:
+    _owner: indexed(address)
+    _amount: uint256
 
-    describe("Staking", async () => {
-        it("should return staked amount", async () => {
-            const signer0 = signers[0];
-            const stakingAmount = hre.ethers.parseUnits("50", DECIMALS);
-            await myTokenC.approve(await tinyBankC.getAddress(), stakingAmount);
-            await tinyBankC.stake(stakingAmount);
-            expect(await tinyBankC.staked(signer0.address)).equal(stakingAmount);
-            expect(await myTokenC.balanceOf(tinyBankC)).equal(
-                await tinyBankC.totalStaked(),
-            );
-            expect(await tinyBankC.totalStaked()).equal(stakingAmount);
-        });
-    });
+event Withdraw:
+    _amount: uint256
+    _to: indexed(address)
 
-    describe("Withdraw", () => {
-        it("should return 0 staked after withdrawing total token", async () => {
-            const signer0 = signers[0];
-            const stakingAmount = hre.ethers.parseUnits("50", DECIMALS);
-            await myTokenC.approve(await tinyBankC.getAddress(), stakingAmount);
-            await tinyBankC.stake(stakingAmount);
-            await tinyBankC.withdraw(stakingAmount);
-            expect(await tinyBankC.staked(signer0.address)).equal(0);
-        });
-    });
+staked: public(HashMap[address, uint256])
+totalStaked: public(uint256)
+stakingToken: IMyToken
+rewardPerBlock: uint256
+lastClaimedBlock: HashMap[address, uint256]
 
-    describe("reward", () => {
-        it("should reward 1MT every blocks", async () => {
-            const signer0 = signers[0];
-            const stakingAmount = hre.ethers.parseUnits("50", DECIMALS);
-            await myTokenC.approve(await tinyBankC.getAddress(), stakingAmount);
-            await tinyBankC.stake(stakingAmount);
+owner: address
+manager: address
 
-            const BLOCKS = 5n;
-            const transferAmount = hre.ethers.parseUnits("1", DECIMALS);
-            for (var i = 0; i < BLOCKS; i++) {
-                await myTokenC.transfer(signer0.address, transferAmount);
-            }
+@external
+def __init__(_stakingToken: IMyToken):
+    self.stakingToken = _stakingToken
+    self.rewardPerBlock = INIT_REWARD
+    self.owner = msg.sender
+    self.manager = msg.sender
 
-            await tinyBankC.withdraw(stakingAmount);
-            expect(await myTokenC.balanceOf(signer0.address)).equal(
-                hre.ethers.parseUnits((BLOCKS + MINTING_AMOUNT + 1n).toString()));
-        });
+@internal
+def onlyOwner(_owner: address):
+    assert _owner == self.owner, "You are not authorized"
 
-        // it("should revert when changing rewardperblock by hacker", async () => {
-        //     const hacker = signers[3];
-        //     const rewardToChange = hre.ethers.parseUnits("10000", DECIMALS);
-        //     await expect(
-        //         tinyBankC.connect(hacker).setRewardPerBlock(rewardToChange)
-        //     ).to.be.revertedWith(
-        //         "You are not authorized to manage this contract"
-        //     );
-        // });
+@internal
+def onlyManager(_manager: address):
+    assert _manager == self.manager, "You are not authorized to manage this contract"
 
-        describe("MultiManager", () => {
-            it("should revert with 'You are not a manager' when non-manager calls setRewardPerBlock", async () => {
-                const notManager = signers[4];
-                const rewardToChange = hre.ethers.parseUnits("100", DECIMALS);
-                await expect(
-                    tinyBankC.connect(notManager).setRewardPerBlock(rewardToChange),
-                ).to.be.revertedWith("You are not a manager");
-            });
+@external
+def setRewardPerBlock(_amount: uint256):
+    self.onlyManager(msg.sender)
+    self.rewardPerBlock = _amount
 
-            it("should revert with 'Not all confirmed yet' when not all managers confirmed", async () => {
-                const manager1 = signers[1];
-                const manager2 = signers[2];
-                const manager3 = signers[3];
-                await tinyBankC.addManager(manager1.address);
-                await tinyBankC.addManager(manager2.address);
-                await tinyBankC.addManager(manager3.address);
+@internal
+def updateReward(_to: address):
+    if self.staked[_to] > 0:
+        blocks: uint256 = block.number - self.lastClaimedBlock[_to]
+        reward: uint256 = self.rewardPerBlock * blocks * self.staked[_to] / self.totalStaked
+        self.stakingToken.mint(reward, _to)
 
-                await tinyBankC.connect(manager1).confirm();
+    self.lastClaimedBlock[_to] = block.number
 
-                const rewardToChange = hre.ethers.parseUnits("10", DECIMALS);
-                await expect(
-                    tinyBankC.connect(manager1).setRewardPerBlock(rewardToChange),
-                ).to.be.revertedWith("Not all confirmed yet");
-            });
+@external
+def stake(_amount: uint256):
+    assert _amount > 0, "cannot stake 0 amount"
 
-            it("should change rewardPerBlock when all managers confirmed", async () => {
-                const manager1 = signers[1];
-                const manager2 = signers[2];
-                const manager3 = signers[3];
-                await tinyBankC.addManager(manager1.address);
-                await tinyBankC.addManager(manager2.address);
-                await tinyBankC.addManager(manager3.address);
+    self.updateReward(msg.sender)
+    self.stakingToken.transferFrom(msg.sender, self, _amount)
+    self.staked[msg.sender] += _amount
+    self.totalStaked += _amount
 
-                await tinyBankC.connect(manager1).confirm();
-                await tinyBankC.connect(manager2).confirm();
-                await tinyBankC.connect(manager3).confirm();
+    log Staked(msg.sender, _amount)
 
-                const rewardToChange = hre.ethers.parseUnits("10", DECIMALS);
-                await expect(
-                    tinyBankC.connect(manager1).setRewardPerBlock(rewardToChange),
-                ).to.not.be.reverted;
-            });
-        });
-    });
-});
+@external
+def withdraw(_amount: uint256):
+    assert self.staked[msg.sender] >= _amount, "insufficient staked token"
+
+    self.updateReward(msg.sender)
+    self.stakingToken.transfer(_amount, msg.sender)
+    self.staked[msg.sender] -= _amount
+    self.totalStaked -= _amount
+
+    log Withdraw(_amount, msg.sender)
