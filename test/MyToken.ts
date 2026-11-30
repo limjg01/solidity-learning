@@ -1,4 +1,3 @@
-
 import hre from "hardhat";
 import { MyToken } from "../typechain-types";
 import { HardhatEthersSigner } from "@nomicfoundation/hardhat-ethers/signers";
@@ -78,7 +77,7 @@ describe("My Token", () => {
             expect(await myTokenC.balanceOf(signer1.address)).equal(amount);
         });
 
-        it("should be reverted with insufficient balance error", async () => {
+        it("should be reverted with insufficient balance!! error", async () => {
             const signer1 = signers[1];
             const amount = hre.ethers.parseUnits(
                 (MINTING_AMOUNT + 1n).toString(),
@@ -87,7 +86,7 @@ describe("My Token", () => {
 
             await expect(
                 myTokenC.transfer(amount, signer1.address),
-            ).to.be.revertedWith("Insufficient balance");
+            ).to.be.revertedWith("insufficient balance!!");
         });
     });
 
@@ -112,7 +111,7 @@ describe("My Token", () => {
                     signer1.address,
                     hre.ethers.parseUnits("1", DECIMALS),
                 ),
-            ).to.be.revertedWith("insufficient allowances");
+            ).to.be.revertedWith("insufficient allowance!");
         });
 
         it("should approve and transferFrom 10 MT", async () => {
