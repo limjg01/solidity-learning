@@ -3,9 +3,25 @@ import "@nomicfoundation/hardhat-toolbox";
 import "@nomiclabs/hardhat-vyper";
 
 const config: HardhatUserConfig = {
-    solidity: "0.8.28",
+    solidity: {
+        version: "0.8.28",
+        settings: {
+            evmVersion: "paris",
+        },
+    },
+
     vyper: {
-        version: "0.3.0",
+        version: "0.3.8",
+    },
+
+    networks: {
+        kairos: {
+            url: "https://public-en-kairos.node.kaia.io",
+            chainId: 1001,
+            accounts: process.env.PRIVATE_KEY
+                ? [process.env.PRIVATE_KEY]
+                : [],
+        },
     },
 };
 
