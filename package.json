@@ -10,6 +10,7 @@
   "license": "ISC",
   "description": "",
   "dependencies": {
+    "dotenv": "^18.0.10",
     "hardhat": "^2.22.19"
   },
   "devDependencies": {
