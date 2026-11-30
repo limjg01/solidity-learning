@@ -86,7 +86,7 @@ describe("My Token", () => {
 
             await expect(
                 myTokenC.transfer(amount, signer1.address),
-            ).to.be.revertedWith("insufficient balance!!");
+            ).to.be.revertedWith("insufficient balance!");
         });
     });
 

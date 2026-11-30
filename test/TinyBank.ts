@@ -63,7 +63,7 @@ describe("TinyBank", () => {
 
             await tinyBankC.stake(stakingAmount);
 
-            await expect(tinyBankC.Withdrawn(stakingAmount))
+            await expect(tinyBankC.withdraw(stakingAmount))
                 .to.emit(tinyBankC, "Withdrawn")
                 .withArgs(stakingAmount, signer0.address);
 
@@ -94,7 +94,7 @@ describe("TinyBank", () => {
                 );
             }
 
-            await tinyBankC.Withdrawn(stakingAmount);
+            await tinyBankC.withdraw(stakingAmount);
 
             expect(await myTokenC.balanceOf(signer0.address))
                 .equal(
